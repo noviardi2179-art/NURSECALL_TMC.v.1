@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nurse Station · Lantai 1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f6fc;color:#172b45;font:16px system-ui,sans-serif}
+main{height:100dvh;min-height:0;display:flex;flex-direction:column;gap:clamp(4px,1vh,12px);padding:clamp(6px,1vw,16px)}
+header{display:flex;align-items:center;gap:16px}h1{font-size:clamp(16px,2vw,25px);margin:0 auto 0 0}
+button,select{font:inherit;color:inherit;background:#e5efff;border:1px solid #829ab5;border-radius:8px;padding:8px 12px}button{cursor:pointer}
+#calls{min-height:clamp(42px,12vh,85px);display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:5px}
+.call{background:#b71935;border-radius:8px;text-align:center;align-content:center;font-variant-numeric:tabular-nums}.call strong{display:block;font-size:clamp(16px,2.5vw,34px)}.call span{font-size:clamp(10px,1.3vw,16px)}
+#rooms{flex:1;display:grid;grid-template:repeat(2,minmax(0,1fr))/repeat(4,minmax(0,1fr));gap:10px;min-height:0}
+section{background:#ffffff;border:1px solid #b8cce1;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
+h2{margin:0;background:var(--room,#e5efff);border-radius:7px;padding:5px 9px;font-size:clamp(12px,1.5vw,20px)}
+.beds{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:6px}
+.bed{background:var(--room,#e5efff);border-radius:7px;padding:4px 8px;display:flex;flex-direction:column;justify-content:center}
+.bed.active{background:#b71935}.bed strong{font-size:clamp(15px,2.3vw,32px);line-height:1.1}
+small{font-size:clamp(8px,1vw,13px);color:#46566c}small.online{color:#165b36}
+.call .call-room{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 3px;color:white} #room-name-fields input{width:100%;min-width:0} #settings{max-height:90vh;overflow:auto} dialog{color:inherit;background:#ffffff;border:1px solid #829ab5;border-radius:12px;max-width:95vw}dialog::backdrop{background:#0009}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+dialog label{display:grid;gap:5px;margin:10px 0}input{font:inherit;padding:7px;border-radius:6px;max-width:100%}
+#settings{width:min(710px,95vw)}#settings h2{margin-bottom:12px}#settings p{margin:8px 0}
+#settings [role=status]{min-height:1.4em}.network{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#shift{width:min(760px,95vw)}#shift label{display:grid;gap:5px;margin:8px 0}
+#shift-printout{display:none}
+@media print {
+  @page{size:A4;margin:15mm}
+  body{background:white;color:black;font:11pt system-ui,sans-serif}
+  main,dialog,dialog::backdrop{display:none!important}
+  #shift-printout{display:block}
+  #shift-printout pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+}
+header{gap:8px}header button{font-size:clamp(10px,1.3vw,16px);padding:6px}header img{height:clamp(30px,7vh,60px);width:auto;border-radius:50%}header h1{font-size:clamp(13px,1.7vw,23px)}
+#smart-sleep-overlay{position:fixed;inset:0;background:#000;z-index:2147483647;cursor:none}#smart-sleep-overlay[hidden]{display:none}
+</style>
+<div id="smart-sleep-overlay" hidden aria-label="Smart Sleep"></div>
+<main>
+<header><img src="tmc_logo.png" alt="Logo TMC"><h1>Tamar Medical Center<br>Nurse Station · Lantai 1</h1><span id="connection">0 ONLINE · 30 OFFLINE</span><button id="shift-open">Shift &amp; Laporan</button><button id="settings-open">Pengaturan</button><button id="audio-enable">Aktifkan Audio</button></header>
+<div id="calls" aria-label="Panggilan aktif"></div>
+<div id="rooms"></div>
+</main>
+<dialog id="settings">
+<h2>Pengaturan</h2>
+<div class="controls" aria-label="Menu pengaturan">
+<button data-panel="names">Nama kamar</button><button data-panel="tones">Nada panggilan</button><button data-panel="network">Jaringan</button><button data-panel="sleep">Smart Sleep</button>
+</div>
+<form id="settings-form">
+<section id="names">
+<p>Masukkan nama masing-masing kamar, lalu klik Simpan.</p>
+<div id="room-name-fields" class="network"></div>
+</section>
+<section id="tones" hidden>
+<label>Ringtone semua bed <select id="tone-target"><option value="1">Ringtone 01</option><option value="2">Ringtone 02</option><option value="3">Ringtone 03</option></select></label><label>Volume <input id="tone-volume" type="range" min="10" max="100" value="80"></label><p id="tone-current"></p><div class="controls"><button type="button" id="tone-preview">Coba Nada</button><button type="button" id="tone-import">Impor NURSECALL_AUDIO</button></div></section>
+<section id="network" hidden>
+<label>Unit ESP32 <select id="unit"></select></label>
+<div class="network">
+<label>IP Wi-Fi <input id="wifi" inputmode="decimal"></label>
+<label>IP LAN <input id="lan" inputmode="decimal"></label>
+</div>
+<label>Standar respons (menit) <input id="response" type="number" min="1" max="120" value="5"></label><label>IP LAN Nurse Station <input id="station" inputmode="decimal" placeholder="Belum diisi"></label>
+<div><button type="button" id="connection-test">Uji koneksi aktual</button></div>
+</section>
+<section id="sleep" hidden><label><input type="checkbox" id="sleep-enabled" checked> Aktifkan Smart Sleep</label><label>Waktu tanpa panggilan (menit) <input type="number" id="sleep-minutes" min="1" max="120" value="10"></label><p>Layar gelap; monitoring tetap aktif. CALL, gangguan koneksi, mouse atau remote membangunkan layar.</p></section>
+<p id="settings-status" role="status"></p>
+<div class="controls"><button type="submit">Simpan</button><button type="button" id="settings-close">Tutup</button></div>
+</form>
+</dialog>
+<style>#settings section[hidden]{display:none}#settings section{margin-top:10px}</style>
+<dialog id="shift">
+<h2>Shift &amp; Laporan</h2>
+<p id="shift-state"></p>
+<form id="start-shift">
+<label>Nomor shift <select id="shift-number"><option>01</option><option>02</option><option>03</option></select></label>
+<label>Nama perawat bertugas <input id="staff" maxlength="100" required placeholder="Pisahkan nama dengan koma"></label>
+<button type="submit">Mulai Shift</button>
+</form>
+<button id="end-shift" hidden>Akhiri Shift &amp; Cetak</button>
+<p id="shift-message" role="status"></p>
+<div class="controls">
+<button id="reprint-shift" hidden>Cetak ulang laporan terakhir</button>
+<button id="shift-close">Tutup</button>
+</div>
+</dialog>
+<article id="shift-printout" aria-label="Laporan shift"><pre id="shift-print-text"></pre></article>
+<script>
+const get = id => document.getElementById(id);
+const colors = ['#b2f1d0','#b7dcff','#ddc9ff','#aaedee','#ffe3a0','#c9d1ff','#ffd0ae','#f9c8e3'];
+const storageKey = 'nurse-call-settings-v2';
+const defaults = {
+  names: Array.from({ length: 8 }, (_, i) => 'Kamar ' + String(i + 1).padStart(2, '0')),
+  tones: {},
+  units: Array.from({ length: 4 }, (_, i) => ({wifi: '192.168.0.' + (101 + i), lan: '192.168.0.' + (111 + i)})),
+  station: '', sleepEnabled: true, sleepMinutes: 10
+};
+let settings = defaults;
+try { settings = JSON.parse(localStorage.getItem(storageKey)) || defaults; } catch {}
+settings = {...defaults,...settings};
+const titles = [];
+const activeKey = 'nurse-call-live-active-v1';
+const active = new Map();
+try {
+  for (const [bed, start] of JSON.parse(localStorage.getItem(activeKey) || '[]')) active.set(bed, start);
+} catch {}
+function saveCalls() {
+  try { localStorage.setItem(activeKey, JSON.stringify([...active])); } catch {}
+}
+const onlineUnits = [false, false, false, false];
+const unitForBed = bed => Math.floor((bed - 1) / 8);
+const isOnline = bed => onlineUnits[unitForBed(bed)];
+const tiles = new Map();
+const pad = number => String(number).padStart(2, '0');
+for (let room = 1; room <= 8; room++) {
+  const card = document.createElement('section');
+  card.style.setProperty('--room', colors[room - 1]);
+  const title = document.createElement('h2');
+  title.textContent = settings.names[room - 1];
+  titles.push(title);
+  const beds = document.createElement('div');
+  beds.className = 'beds';
+  for (let n = (room - 1) * 4 + 1; n <= Math.min(room * 4, 30); n++) {
+    const tile = document.createElement('div');
+    tile.className = 'bed';
+    tile.innerHTML = '<strong>' + pad(n) + '</strong><small class="' + '">● OFFLINE' + '</small>';
+    beds.append(tile);
+    tiles.set(n, tile);
+  }
+  card.append(title, beds);
+  get('rooms').append(card);
+}
+function renderConnections() {
+  let count = 0;
+  for (const [bed,tile] of tiles) {
+    const connected = isOnline(bed), indicator = tile.querySelector('small');
+    if (connected) count++;
+    indicator.classList.toggle('online',connected);
+    indicator.textContent = connected ? '● ONLINE' : '● OFFLINE';
+  }
+  get('connection').textContent = count + ' ONLINE · ' + (30-count) + ' OFFLINE';
+}
+function render() {
+  const cards = [];
+  for (const [bed, start] of active) {
+    const seconds = Math.floor(Math.max(0, Date.now() - start) / 1000);
+    const card = document.createElement('div');
+    card.className = 'call';
+    card.innerHTML = '<strong>' + pad(bed) + '</strong><span>' + pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60) + '</span>';
+    const roomLabel = document.createElement('span');
+    roomLabel.className = 'call-room';
+    roomLabel.textContent = settings.names[Math.ceil(bed / 4) - 1];
+    card.prepend(roomLabel);
+    cards.push(card);
+  }
+  get('calls').replaceChildren(...cards);
+  for (const [bed, tile] of tiles) tile.classList.toggle('active', active.has(bed));
+}
+setInterval(render, 250);
+
+const roomFields = [];
+const toneTarget = get('tone-target');
+
+const unitChoice = get('unit');
+for (let i = 0; i < 8; i++) {
+  const label = document.createElement('label');
+  label.textContent = 'Kamar ' + pad(i + 1);
+  const input = document.createElement('input');
+  input.type = 'text'; input.maxLength = 30; input.id = 'room-name-' + i;
+  label.append(input); get('room-name-fields').append(label); roomFields.push(input);
+
+}
+
+['01–08', '09–16', '17–24', '25–30'].forEach((beds, i) => {
+  unitChoice.add(new Option('ESP32-' + (i + 1) + ' · Bed ' + beds, i));
+});
+const status = message => { get('settings-status').textContent = message; };
+const preview = new Audio();
+const alarm = new Audio();
+let previewUrl = '';
+let currentBed = null;
+let lastBed = null;
+let nextToneAt = 0;
+let removeTone = false;
+let panel = 'names';
+function toneSource(slot){try{return NativeNurse.audioData(Number(slot)) || 'Ringtone_0'+slot+'.mp3';}catch{return 'Ringtone_0'+slot+'.mp3';}}
+function refreshFields(){get('sleep-enabled').checked=settings.sleepEnabled!==false;get('sleep-minutes').value=settings.sleepMinutes||10;roomFields.forEach((input,i)=>input.value=settings.names[i]);toneTarget.value=String(settings.ringtone||1);get('tone-volume').value=settings.volume||80;get('response').value=settings.response||5;get('tone-current').textContent='Tiga nada bawaan tersedia. Impor folder untuk menggantinya.';
+  const unit = settings.units[Number(unitChoice.value)];
+  get('wifi').value = unit.wifi;
+  get('lan').value = unit.lan;
+  get('station').value = settings.station;
+}
+function showPanel(name) {
+  panel = name;
+  for (const button of document.querySelectorAll('[data-panel]')) {
+    const selected = button.dataset.panel === name;
+    get(button.dataset.panel).hidden = !selected;
+    button.setAttribute('aria-pressed', String(selected));
+    button.style.background = selected ? '#c6ddff' : '';
+  }
+  roomFields.forEach(input => { input.required = name === 'names'; });
+  status('');
+  refreshFields();
+}
+for (const button of document.querySelectorAll('[data-panel]')) button.onclick = () => showPanel(button.dataset.panel);
+unitChoice.onchange = () => { refreshFields(); status(''); };
+get('settings-open').onclick = () => { showPanel('names'); get('settings').showModal(); };
+get('settings-close').onclick = () => get('settings').close();
+get('settings').addEventListener('close', () => {
+  preview.pause();
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = '';
+});
+window.audioImported=msg=>{status(msg);};get('tone-import').onclick=()=>NativeNurse.chooseAudioFolder();get('tone-preview').onclick=async()=>{if(active.size){status('Tes tidak tersedia saat CALL aktif.');return;}preview.pause();preview.src=toneSource(toneTarget.value);preview.volume=Number(get('tone-volume').value)/100;try{await preview.play();status('Tes audio berjalan');}catch{status('Audio gagal diputar');}};
+const validIP = value => /^\d{1,3}(\.\d{1,3}){3}$/.test(value) && value.split('.').every(part => Number(part) <= 255);
+let nativeSeq=0; const nativePending=new Map();
+window.nativeResult=(id,data,error)=>{const p=nativePending.get(id);if(!p)return;nativePending.delete(id);clearTimeout(p.timer);if(error)p.reject(Error(error));else {try{p.resolve(JSON.parse(data));}catch(e){p.reject(e);}}};
+async function readUnit(ip,index){
+ if(!validIP(ip))throw Error('IP tidak valid');
+ const data=await new Promise((resolve,reject)=>{const id=String(++nativeSeq);const timer=setTimeout(()=>{nativePending.delete(id);reject(Error('Timeout native'));},4500);nativePending.set(id,{resolve,reject,timer});try{NativeNurse.request(id,ip);}catch(e){clearTimeout(timer);nativePending.delete(id);reject(e);}});
+ const first=index*8+1,count=Math.min(8,31-first);
+    if(data.first!==first || data.count!==count || !Array.isArray(data.beds) || data.beds.length!==count || !Array.from({length:count},(_,i)=>first+i).every(b=>data.beds.filter(x=>x.bed===b && typeof x.call==='boolean').length===1)) throw Error('JSON unit tidak sesuai');
+ return data;
+}
+get('connection-test').onclick = async () => {
+  const index=Number(unitChoice.value), ips=[get('wifi').value.trim(),get('lan').value.trim()];
+  status('Menguji koneksi...');
+  const results=await Promise.allSettled(ips.map(ip=>readUnit(ip,index)));
+  status(results.map((r,i)=>(i?'LAN':'Wi-Fi')+' '+(r.status==='fulfilled'?'ONLINE':'GAGAL: '+r.reason.message)).join(' · '));
+};
+async function pollUnit(index) {
+  const {wifi,lan}=settings.units[index];
+  let data;
+  try {data=await readUnit(wifi,index);} catch {try {data=await readUnit(lan,index);} catch {}}
+  if(settings.units[index].wifi!==wifi || settings.units[index].lan!==lan) return;
+  onlineUnits[index]=Boolean(data);
+  if(data) {
+    for(const {bed,call} of data.beds) {
+      if(call && !active.has(bed)) {
+        const now=Date.now(); active.set(bed,now);
+        updateShift(events=>events.push({bed,start:now}));
+      } else if(!call && active.has(bed)) {
+        active.delete(bed);
+        updateShift(events=>{const entry=events.find(e=>e.bed===bed&&!e.reset);if(entry)entry.reset=Date.now();});
+      }
+    }
+    saveCalls();
+  }
+  renderConnections(); render();
+  checkSleep();
+}
+async function monitor(index) {
+  try {await pollUnit(index);} finally {setTimeout(()=>monitor(index),500);}
+}
+function readAudio(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({name: file.name, data: reader.result});
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+get('settings-form').onsubmit = async event => {
+  event.preventDefault();
+  const save = event.submitter;
+  save.disabled = true;
+  const next = JSON.parse(JSON.stringify(settings));
+  try {
+    if (panel === 'names') {
+      const names = roomFields.map(input => input.value.trim());
+      if (names.some(name => !name)) { status('Isi semua nama kamar.'); return; }
+      next.names = names;
+    } else if (panel === 'tones') {
+      next.ringtone=Number(toneTarget.value);next.volume=Number(get('tone-volume').value);next.tones={};
+    } else if (panel === 'sleep') {
+      next.sleepEnabled=get('sleep-enabled').checked; next.sleepMinutes=Math.max(1,Math.min(120,Number(get('sleep-minutes').value)||10));
+    } else {
+      const wifi = get('wifi').value.trim(), lan = get('lan').value.trim(), station = get('station').value.trim();
+      if (![wifi, lan].every(validIP) || (station && !validIP(station))) {
+        status('Periksa format alamat IP sebelum menyimpan.'); return;
+      }
+      next.units[Number(unitChoice.value)] = {wifi, lan};
+      next.station = station; next.response=Math.max(1,Math.min(120,Number(get('response').value)||5));
+    }
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    settings = next;
+    wakeScreen();
+    titles.forEach((title, i) => { title.textContent = settings.names[i]; });
+    refreshFields();
+    render();
+    status('Pengaturan tersimpan.');
+  } catch { status('Pengaturan gagal disimpan. Jika memilih audio, coba file yang lebih kecil.'); }
+  finally { save.disabled = false; }
+};
+function stopAlarm() {
+  alarm.pause();
+  currentBed = null;
+  nextToneAt = performance.now() + 700;
+}
+const defaultTone = 'data:audio/wav;base64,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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+let fallback=false;
+function playNext(){if(!active.size){if(currentBed!==null)stopAlarm();return;}preview.pause();if(currentBed!==null||performance.now()<nextToneAt)return;currentBed=1;alarm.volume=(settings.volume||80)/100;alarm.src=fallback?defaultTone:toneSource(settings.ringtone||1);alarm.play().catch(()=>{fallback=true;stopAlarm();get('audio-enable').textContent='Periksa audio';});}
+alarm.onended=()=>{fallback=false;stopAlarm();};alarm.onerror=()=>{fallback=true;stopAlarm();};get('audio-enable').textContent='Tes Audio';get('audio-enable').onclick=()=>{if(active.size)return;preview.src=toneSource(settings.ringtone||1);preview.volume=(settings.volume||80)/100;preview.play().catch(()=>{get('audio-enable').textContent='Audio gagal';});};
+setInterval(playNext, 250);
+
+const shiftKey = 'nurse-call-live-shifts-v1';
+let ledger = { current: null, reports: [] };
+try { ledger = JSON.parse(localStorage.getItem(shiftKey)) || ledger; } catch {}
+const shiftMessage = message => { get('shift-message').textContent = message; };
+function saveLedger(next) {
+  try {
+    localStorage.setItem(shiftKey, JSON.stringify(next));
+    ledger = next;
+    return true;
+  } catch {
+    shiftMessage('Penyimpanan penuh atau tidak tersedia. Perubahan laporan belum disimpan.');
+    return false;
+  }
+}
+function updateShift(change) {
+  if (!ledger.current) return;
+  const next = JSON.parse(JSON.stringify(ledger));
+  change(next.current.events);
+  if (!saveLedger(next)) {
+    ledger.current = next.current;
+    shiftMessage('Catatan sementara ada di sesi ini. Buka menu Shift untuk memeriksa penyimpanan.');
+  }
+}
+if (ledger.current) {
+  for (const item of ledger.current.events) {
+    if (!item.reset) active.set(item.bed, item.start);
+  }
+}
+render();
+function wib(time) {
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).format(time) + ' WIB';
+}
+function reportName(shift) {
+  const local = new Date(shift.start + 7 * 3600000).toISOString();
+  const date = local.slice(8, 10) + '-' + local.slice(5, 7);
+  const year = local.slice(0, 4);
+  const hour = local.slice(11, 16).replace(':', '');
+  return [date, year, hour, 'Shift-' + shift.number].join(',') + '.pdf';
+}
+function duration(start, end) {
+  const seconds = Math.max(0, Math.floor((end - start) / 1000));
+  return pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+}
+function reportText(report) {
+  const open = report.events.filter(item => !item.reset);
+  const lines = [
+    'Tamar Medical Center - Laporan Shift Nurse Call - Lantai 1', 'DATA ESP32 · waktu terdeteksi Nurse Station',
+    'Shift ' + report.number + ' | Petugas: ' + report.staff,
+    'Mulai: ' + wib(report.start), 'Selesai: ' + wib(report.end),
+    'CALL baru: ' + report.events.filter(item => !item.carry).length +
+      ' | Panggilan bawaan: ' + report.events.filter(item => item.carry).length,
+    'Masih aktif saat serah terima: ' + (open.map(item => pad(item.bed)).join(', ') || 'Tidak ada'), ''
+  ];
+  for (const item of report.events) {
+    const room = report.names[Math.ceil(item.bed / 4) - 1];
+    lines.push(room + ' | Bed ' + pad(item.bed) + (item.carry ? ' | Dari shift sebelumnya' : ''),
+      'CALL: ' + wib(item.start),
+      'RESET: ' + (item.reset ? wib(item.reset) : 'Masih aktif saat serah terima'),
+      'Durasi: ' + duration(item.start, item.reset || report.end) + ' (menit:detik)' + (((item.reset || report.end)-item.start > (report.response||5)*60000) ? ' | MELEBIHI STANDAR' : ''), '');
+  }
+  if (!report.events.length) lines.push('Tidak ada panggilan pada shift ini.');
+  return lines.join('\n');
+}
+let lastPrintout = null;
+function printReport() {
+  const report = lastPrintout;
+  if (!report) return;
+  get('shift-print-text').textContent = report.text;
+  const originalTitle = document.title;
+  document.title = report.name.slice(0, -4);
+  try {
+    NativeNurse.printReport(report.name.slice(0,-4),report.text);
+  } finally {
+    document.title = originalTitle;
+    get('shift-print-text').textContent = '';
+  }
+}
+function renderShift() {
+  const current = ledger.current;
+  get('start-shift').hidden = Boolean(current);
+  get('end-shift').hidden = !current;
+  get('shift-state').textContent = current ? 'Shift ' + current.number + ' berjalan sejak ' + wib(current.start) : 'Belum ada shift berjalan.';
+  get('reprint-shift').hidden = !lastPrintout;
+}
+get('shift-open').onclick = () => { renderShift(); get('shift').showModal(); };
+get('reprint-shift').onclick = printReport;
+get('shift-close').onclick = () => get('shift').close();
+get('start-shift').onsubmit = event => {
+  event.preventDefault();
+  const staff = get('staff').value.trim();
+  if (!staff || ledger.current) return;
+  const current = {
+    staff, number: get('shift-number').value, start: Date.now(),
+    events: [...active].map(([bed, start]) => ({bed, start, carry: true}))
+  };
+  if (saveLedger({...ledger, current})) {
+    lastPrintout = null;
+    get('staff').value = '';
+    shiftMessage('Shift dimulai.');
+    renderShift();
+  }
+};
+get('end-shift').onclick = () => {
+  if (!ledger.current) return;
+  const report = {...ledger.current, end: Date.now(), names: [...settings.names], response: settings.response||5};
+  const printout = {name: reportName(report), text: reportText(report)};
+  if (!saveLedger({...ledger, current: null})) return;
+  lastPrintout = printout;
+  shiftMessage('Shift berakhir. Pilih printer pada dialog cetak.');
+  renderShift();
+  printReport();
+};
+let sleeping=false, idleSince=performance.now();
+function wakeScreen(){idleSince=performance.now();if(!sleeping)return;sleeping=false;get('smart-sleep-overlay').hidden=true;try{NativeNurse.setSmartSleep(false);}catch{}}
+function checkSleep(){
+ const blocked=settings.sleepEnabled===false || active.size>0 || !onlineUnits.every(Boolean) || !!document.querySelector('dialog[open]') || !preview.paused;
+ if(blocked){wakeScreen();return;}
+ if(!sleeping && performance.now()-idleSince >= (Number(settings.sleepMinutes)||10)*60000){sleeping=true;get('smart-sleep-overlay').hidden=false;try{NativeNurse.setSmartSleep(true);}catch{}}
+}
+for(const type of ['pointerdown','pointermove','keydown','wheel','touchstart']) document.addEventListener(type,e=>{if(sleeping){e.preventDefault();e.stopImmediatePropagation();}wakeScreen();},{capture:true,passive:false});
+window.wakeNurseScreen=wakeScreen;
+setInterval(checkSleep,250);
+renderConnections();
+for(let i=0;i<4;i++) monitor(i);
+</script>
+</html>
